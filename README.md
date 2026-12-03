@@ -5,11 +5,14 @@
 [![Robot](https://img.shields.io/badge/Robot-TurtleBot3%20Burger-green.svg)](https://emanual.robotis.com/docs/en/platform/turtlebot3/overview/)
 
 ## Project Overview
-This repository demonstrates **Simultaneous Localization and Mapping (SLAM)** and **Autonomous Navigation** using a **TurtleBot3 Burger** robot inside the `turtlebot3_house` **Gazebo Harmonic** environment with **ROS 2 Jazzy**.
+This repository integrates an end-to-end **Autonomous Mobile Robot** simulation project using **TurtleBot3 Burger** inside the `turtlebot3_house` **Gazebo Harmonic** environment on **ROS 2 Jazzy**.
 
-The project consists of two main phases:
-1. **Mapping (SLAM):** Spawning the TurtleBot3 inside `turtlebot3_house`, exploring the rooms using LiDAR (`/scan`) and odometry (`/odom`), building an occupancy grid map with **Cartographer**, and saving it with `nav2_map_server`.
-2. **Autonomous Navigation (Nav2):** Loading the saved map (`maps/my_map.yaml`) into the **ROS 2 Navigation2 (Nav2)** stack, localizing the robot via **AMCL**, and autonomously planning obstacle-free paths to any target goal pose.
+The integrated pipeline covers:
+1. **Environment & Robot Setup:** ROS 2 Jazzy, Gazebo Harmonic, and TurtleBot3 Burger in `turtlebot3_house`.
+2. **Robot Control & Sensor Verification:** Teleoperation and the custom `robot_control_sensors` package for `/scan`, `/odom`, `/imu`, TF checks, and directional obstacle detection.
+3. **SLAM & Mapping:** Building an occupancy grid map of `turtlebot3_house` and saving it via `nav2_map_server` (`maps/my_map.pgm` & `maps/my_map.yaml`).
+4. **Autonomous Navigation (Nav2):** Localizing with **AMCL** on the saved map and autonomously navigating to target goal locations while avoiding obstacles.
+5. **Integration & Testing:** Clean build reproducibility (`setup.sh`), unified launch instructions, and multi-goal end-to-end validation.
 
 ---
 
@@ -18,9 +21,9 @@ The project consists of two main phases:
 * **OS:** Ubuntu 24.04 / 24.10
 * **ROS 2 Distribution:** ROS 2 Jazzy Jalisco
 * **Simulator:** Gazebo Harmonic (`ros-jazzy-ros-gz`)
-* **Navigation & SLAM:** `ros-jazzy-navigation2`, `ros-jazzy-nav2-bringup`, `ros-jazzy-slam-toolbox`, `cartographer_ros`
+* **SLAM & Navigation:** `ros-jazzy-navigation2`, `ros-jazzy-nav2-bringup`, `ros-jazzy-cartographer-ros`, `ros-jazzy-slam-toolbox`
 
-### Installation & Build
+### Installation & Clean Build
 
 1. **Clone the repository:**
    ```bash
@@ -32,20 +35,41 @@ The project consists of two main phases:
    ```bash
    chmod +x setup.sh
    ./setup.sh
-   ```
-   Or build manually after installing dependencies:
-   ```bash
-   source /opt/ros/jazzy/setup.bash
-   colcon build --symlink-install
-   source install/setup.bash
-   export TURTLEBOT3_MODEL=burger
+   source ~/.bashrc
    ```
 
 ---
 
-## Usage Instructions
+## Reproducible Startup Sequence
 
-### Phase 1: Environment Mapping (SLAM)
+### Phase 1: Simulation & Sensor Verification
+
+1. **Terminal 1 — Launch Gazebo (`turtlebot3_house`):**
+   ```bash
+   source /opt/ros/jazzy/setup.bash
+   source ~/turtlebot3_simulation-/install/setup.bash
+   export TURTLEBOT3_MODEL=burger
+   ros2 launch turtlebot3_gazebo turtlebot3_house.launch.py
+   ```
+
+2. **Optional — Verify Sensors & Obstacle Detection (`robot_control_sensors`):**
+   *(Full details in [src/robot_control_sensors/README.md](src/robot_control_sensors/README.md))*
+   ```bash
+   # Live LiDAR, Odometry & IMU monitoring
+   ros2 run robot_control_sensors sensor_monitor
+
+   # 4-direction obstacle warnings (< 0.30 m)
+   ros2 run robot_control_sensors obstacle_detector
+
+   # Automatic forward motion with front obstacle stop latch
+   ros2 run robot_control_sensors auto_controller
+   ros2 param set /auto_controller enable_motion true
+   ```
+   > **Note:** Stop `auto_controller` and `teleop_keyboard` before launching Nav2 to avoid conflicting `/cmd_vel` publishers.
+
+---
+
+### Phase 2: Environment Mapping (SLAM)
 
 1. **Terminal 1 — Launch Gazebo (`turtlebot3_house`):**
    ```bash
@@ -78,15 +102,15 @@ The project consists of two main phases:
    source /opt/ros/jazzy/setup.bash
    ros2 run nav2_map_server map_saver_cli -f ~/turtlebot3_simulation-/maps/my_map
    ```
-   This saves `maps/my_map.pgm` (occupancy grid image) and `maps/my_map.yaml` (map metadata).
+   Generates `maps/my_map.pgm` and `maps/my_map.yaml`.
 
-5. Close all terminals (`Ctrl + C`) before proceeding to Phase 2.
+5. Close all terminals (`Ctrl + C`) before proceeding to Phase 3.
 
 ---
 
-### Phase 2: Autonomous Navigation (Nav2)
+### Phase 3: Autonomous Navigation (Nav2)
 
-1. **Terminal 1 — Launch Gazebo (`turtlebot3_house` inside the main living room):**
+1. **Terminal 1 — Launch Gazebo (spawn inside the main house corridor):**
    ```bash
    source /opt/ros/jazzy/setup.bash
    source ~/turtlebot3_simulation-/install/setup.bash
@@ -103,9 +127,37 @@ The project consists of two main phases:
    ```
 
 3. **Localize & Navigate in RViz2:**
-   * Click **`2D Pose Estimate`** on the top toolbar, click the robot's position inside the room on the map, and drag to match its orientation until the red LiDAR scan aligns with the black walls.
-   * Click **`Nav2 Goal`**, click any destination room on the map, and drag to set the final heading.
-   * Nav2 computes the global and local costmaps, plans a collision-free path through doorways and around obstacles, and autonomously navigates to the goal (`Feedback: reached`).
+   * Click **`2D Pose Estimate`**, click the robot's position inside the room on the map, and drag to match its orientation until the red LiDAR points align with the black walls.
+   * Click **`Nav2 Goal`**, click any target room on the map, and drag to specify the final orientation.
+   * Nav2 computes the global and local costmaps, plans a collision-free path through doorways and around obstacles, and autonomously reaches the goal (`Feedback: reached`).
+
+---
+
+## Integration & Goal Testing Results
+
+End-to-end integration tests were verified on a clean build of `main` using `maps/my_map.yaml` inside `turtlebot3_house` (`x_pose:=-2.0 y_pose:=1.0`):
+
+| Test # | Target Location | Obstacles Encountered | Outcome | Notes |
+| :---: | :--- | :--- | :---: | :--- |
+| **Goal 1** | Upper-left dining room | Doorway & 4 table legs | **Passed (`reached`)** | Smooth global & local replanning around table legs |
+| **Goal 2** | Middle corridor room | Narrow doorway & interior walls | **Passed (`reached`)** | Accurate AMCL alignment and zero wall collisions |
+| **Goal 3** | Far right room | Multiple doorways & furniture | **Passed (`reached`)** | Verified full cross-house autonomous navigation |
+
+### Key Integration Fixes Verified
+* **Reproducible build (`setup.sh`):** Sourced `/opt/ros/jazzy/setup.bash` prior to `colcon build` and added `ros-jazzy-ament-cmake`, `ros-jazzy-cartographer-ros`, and `ros-jazzy-dynamixel-sdk`.
+* **Clear spawn pose:** Passed `x_pose:=-2.0 y_pose:=1.0` to `turtlebot3_house.launch.py` so the robot spawns in clear free space inside the house with unobstructed access to all rooms.
+
+---
+
+## Team Work Allocation
+
+| Member | Responsibility |
+| :---: | :--- |
+| **Member 01** | Robot & Environment Setup (ROS 2 Jazzy, Gazebo Harmonic, TurtleBot3 Burger, `turtlebot3_house`) |
+| **Member 02** | Robot Control & Sensors (`robot_control_sensors`: Teleop, LiDAR `/scan`, `/odom`, TF, Obstacle Detector) |
+| **Member 03** | SLAM & Mapping (Cartographer / SLAM Toolbox, `maps/my_map.pgm` & `maps/my_map.yaml`) |
+| **Member 04** | Autonomous Navigation (Nav2 Stack, AMCL Localization, Global/Local Planners & Costmaps) |
+| **Member 05** | Integration, End-to-End Testing, Three Goal Tests, Repository Unification & Final Documentation |
 
 ---
 
@@ -114,6 +166,7 @@ The project consists of two main phases:
 ```text
 turtlebot3_simulation-/
 ├── src/
+│   ├── robot_control_sensors/   # Custom sensor monitor, obstacle detector & auto-controller package
 │   ├── turtlebot3/              # Core TurtleBot3 ROS 2 packages (Nav2, Cartographer, Teleop, Description)
 │   ├── turtlebot3_msgs/         # TurtleBot3 message & service definitions
 │   └── turtlebot3_simulations/  # Gazebo Harmonic worlds and robot models
@@ -122,7 +175,7 @@ turtlebot3_simulation-/
 │   └── my_map.yaml              # Map metadata and resolution
 ├── docs/                        # SLAM & Navigation demonstration screenshots
 ├── setup.sh                     # Automated ROS 2 Jazzy dependency installation and workspace build script
-└── README.md                    # Project documentation
+└── README.md                    # Unified project documentation
 ```
 
 ---
